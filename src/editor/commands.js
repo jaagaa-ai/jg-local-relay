@@ -1923,22 +1923,35 @@ export function makeEditorCommands({ ws, getWs, version }) {
       const meter = cli === 'claude';
       /* THE WORKSPACE'S OWN MCP SERVER, AND NOTHING ELSE'S.
        *
-       * Written per run because it carries the run's credential, which lives
-       * for minutes. --strict-mcp-config is the important half: without it the
+       * Built per run because it carries the run's credential, which lives for
+       * minutes. --strict-mcp-config is the important half: without it the
        * machine's OWN configured MCP servers join the session, and a question
        * about this workspace would be answered by an agent holding somebody's
        * personal integrations. The workspace gets one server: its own.
        *
-       * Offered, not yet relied upon. The HTTP path in the README still works,
-       * and until a run is observed actually using these tools, taking the
-       * other route away would be betting a working feature on an assumption. */
+       * PASSED INLINE, NOT AS A FILE, and that is the whole of why this now
+       * works. --mcp-config takes "JSON files or strings", and with a FILE it
+       * silently drops an http server: no warning, no entry in the session's
+       * mcp_servers, nothing on stderr. A stdio server in the same file loads
+       * (it is listed, even when it fails), and the identical http entry loads
+       * from a project .mcp.json or from this same flag given the JSON inline.
+       * So for eight days every run was handed a config that could never take
+       * effect, the agent found no workspace tools, and it went hunting for
+       * them - three turns of every run, and a line in the answer about its own
+       * plumbing. Verified against CLI 2.1.280:
+       *
+       *   --mcp-config <file>   {type:http}   -> mcp_servers: []
+       *   --mcp-config <inline> {type:http}   -> [{name, status:'connected'}]
+       *   --mcp-config <file>   {stdio}       -> [{name, status:'failed'}]
+       *
+       * The credential is in argv rather than in a 0600 file, which on this
+       * single-user machine is the same audience; it expires in minutes and
+       * nothing is left on disk afterwards, which the file version could not
+       * say. */
       let mcpCfg = null;
       if (meter && apiBase && apiToken) {
         try {
-          // cwd IS that room by this point (workspace was set to it above);
-          // `room` itself is block-scoped to the branch that made it.
-          mcpCfg = path.join(cwd, '.mcp-run.json');
-          writeFileSync(mcpCfg, JSON.stringify({
+          mcpCfg = JSON.stringify({
             mcpServers: {
               workspace: {
                 type: 'http',
@@ -1946,7 +1959,7 @@ export function makeEditorCommands({ ws, getWs, version }) {
                 headers: { Authorization: `Bearer ${apiToken}` },
               },
             },
-          }), { mode: 0o600 });
+          });
         } catch { mcpCfg = null; }
       }
       /* FILES THE ADMIN ATTACHED - a pasted screenshot, a dropped PDF. Fetched

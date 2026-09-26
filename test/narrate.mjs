@@ -94,6 +94,29 @@ is('  while still preferring the tool when it IS there',
   /prefer it when it is there/.test(src), true);
 is('  and curl is stated as the way in, not as the fallback',
   /curl is the way in and it always/.test(src), true);
+
+/* THE MCP CONFIG GOES ON THE COMMAND LINE, NOT INTO A FILE.
+ *
+ * --mcp-config takes "JSON files or strings". Given a FILE it silently drops an
+ * http server - no warning, no entry in the session's mcp_servers, nothing on
+ * stderr - while a stdio server in the same file loads and is listed even when
+ * it fails. The identical http entry loads when the JSON is given inline.
+ * Verified against CLI 2.1.280:
+ *
+ *   --mcp-config <file>   {type:http} -> mcp_servers: []
+ *   --mcp-config <inline> {type:http} -> [{name, status:'connected'}]
+ *   --mcp-config <file>   {stdio}     -> [{name, status:'failed'}]
+ *
+ * So for eight days every run was handed a config that could not take effect.
+ * A regex is the right check here: a file path and a JSON string are both just
+ * a string by the time they reach argv, and the difference between a working
+ * feature and a dead one is which one this builds. */
+is('the workspace MCP server is passed as JSON, not as a path',
+  /mcpCfg = JSON\.stringify\(\{/.test(src), true);
+is('  so nothing writes it to disk',
+  /writeFileSync\(mcpCfg/.test(src) || /mcp-run\.json/.test(src), false);
+is('  and it is still the only server the run may see',
+  /a\.push\('--mcp-config', mcpCfg, '--strict-mcp-config'\)/.test(src), true);
 is('agent.run receives the context its progress frames are sent through', /'agent\.run': async \(args, ctx\) => \{/.test(src), true);
 is('  and nothing in it sends without one', !/'agent\.run': async \(args\) =>/.test(src), true);
 is('a run keeps the bypass, or token calls are refused as simple_expansion', /const a = \['-p', '--dangerously-skip-permissions'\];/.test(src), true);
