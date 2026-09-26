@@ -73,6 +73,27 @@ is('partials are asked for', /a\.push\('--include-partial-messages'\)/.test(src)
 is('the owner\'s own skills, commands and hooks stay out of the run', /a\.push\('--setting-sources', 'project', '--disable-slash-commands'\)/.test(src), true);
 is('the log says when the first progress frame left', /first progress after/.test(src), true);
 is('the brief forbids answering from a backup or export', /LIVE DATA ONLY: never answer from a backup/.test(src), true);
+/* AND IT FORBIDS HUNTING FOR A TOOL THAT IS NOT THERE.
+ *
+ * The brief used to name the mcp__workspace__* tools and add "or, if those are
+ * not on your tool list, with curl". When they are not on the list - which is
+ * every run observed so far - the agent read that as an instruction to go and
+ * find them: three ToolSearch calls, all answering "No matching deferred tools
+ * found", and then a sentence to the ADMIN reading "I don't have a workspace
+ * API tool loaded yet - let me find it". Three turns of a nine-turn run spent
+ * looking for nothing, and a line in the answer that describes the agent's
+ * plumbing instead of the records they asked about.
+ *
+ * curl was always there and always worked. The brief now says the tools are
+ * optional, that their absence is final, and that it is not to be narrated. */
+is('the brief says an absent API tool is normal and final',
+  /DO NOT GO LOOKING FOR AN API TOOL/.test(src) && /normal and it is final/.test(src), true);
+is('  and forbids narrating it to the admin',
+  /it is printed in the answer, and it is not an answer/.test(src), true);
+is('  while still preferring the tool when it IS there',
+  /prefer it when it is there/.test(src), true);
+is('  and curl is stated as the way in, not as the fallback',
+  /curl is the way in and it always/.test(src), true);
 is('agent.run receives the context its progress frames are sent through', /'agent\.run': async \(args, ctx\) => \{/.test(src), true);
 is('  and nothing in it sends without one', !/'agent\.run': async \(args\) =>/.test(src), true);
 is('a run keeps the bypass, or token calls are refused as simple_expansion', /const a = \['-p', '--dangerously-skip-permissions'\];/.test(src), true);
