@@ -106,6 +106,34 @@ function agentPath() {
   return _agentPath;
 }
 /** The env a CLI is looked up and run with. */
+/* Jaagaa Desk on this machine: running (its local health check answers) and
+ * its token readable — the same user owns both. null otherwise, silently: a
+ * machine without it is the normal case. */
+async function deskServer(project, askedBy) {
+  if (!/^[a-z0-9][a-z0-9._-]{0,60}$/i.test(project)) return null;
+  try {
+    const r = await fetch('http://127.0.0.1:8765/health', { signal: AbortSignal.timeout(800) });
+    if (!r.ok) return null;
+    // 0.4.0 is the first Jaagaa Desk that gates remote calls (off until its
+    // owner turns them on, per project). An older one would treat this run
+    // like its own Assistant — so it is never offered.
+    const v = String((await r.json().catch(() => ({})))?.version || '0').split('.').map((n) => parseInt(n, 10) || 0);
+    if ((v[0] || 0) * 1e6 + (v[1] || 0) * 1e3 + (v[2] || 0) < 4000) return null;
+    const token = readFileSync(path.join(os.homedir(), '.jg-desk', 'token'), 'utf8').trim();
+    if (token.length < 32) return null;
+    return {
+      type: 'http',
+      url: 'http://127.0.0.1:8765/mcp',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Jaagaa-Caller': 'relay',
+        'X-Jaagaa-Project': project,
+        'X-Jaagaa-Who': askedBy.replace(/[^\w.@+-]/g, '').slice(0, 120),
+      },
+    };
+  } catch { return null; }
+}
+
 function agentEnv(extra) {
   return { ...process.env, ...(extra || {}), PATH: agentPath() };
 }
@@ -1949,18 +1977,39 @@ export function makeEditorCommands({ ws, getWs, version }) {
        * nothing is left on disk afterwards, which the file version could not
        * say. */
       let mcpCfg = null;
-      if (meter && apiBase && apiToken) {
+      /* JAAGAA DESK, WHEN THIS MACHINE HAS IT.
+       *
+       * Jaagaa Desk operates this machine's own apps (WhatsApp, a browser…).
+       * When it is running here, the run gets its tools beside the workspace's
+       * — the model reaches for them only when a question needs the screen, so
+       * everything else costs nothing extra.
+       *
+       * Nothing is decided here. Every call carries the project and who asked,
+       * and Jaagaa Desk's own guard answers: remote use is OFF until the
+       * machine's owner turns it on in the app, a project is let in only after
+       * they approve it once, and "ask each time" or "allowed" is theirs to
+       * set. A relay cannot widen any of it. */
+      const desk = meter ? await deskServer(String(args?.project || ''), String(args?.askedBy || '')) : null;
+      if (meter && ((apiBase && apiToken) || desk)) {
         try {
-          mcpCfg = JSON.stringify({
-            mcpServers: {
-              workspace: {
-                type: 'http',
-                url: `${apiBase.replace(/\/$/, '')}/api/mcp`,
-                headers: { Authorization: `Bearer ${apiToken}` },
-              },
-            },
-          });
+          const servers = {};
+          if (apiBase && apiToken) {
+            servers.workspace = {
+              type: 'http',
+              url: `${apiBase.replace(/\/$/, '')}/api/mcp`,
+              headers: { Authorization: `Bearer ${apiToken}` },
+            };
+          }
+          if (desk) servers.desk = desk;
+          mcpCfg = JSON.stringify({ mcpServers: servers });
         } catch { mcpCfg = null; }
+      }
+      if (desk) {
+        prompt += `\n\n---\n\nThis machine runs Jaagaa Desk: the mcp__desk__* tools operate its apps as a person would `
+          + `(whatsapp_send sends a WhatsApp message from this machine's WhatsApp; screenshot, click, type and others drive any app). `
+          + `Use them only when the question needs this machine's apps. The machine's owner may be asked to approve each action; `
+          + `if a tool is refused, say so plainly rather than trying another way.`;
+        alog('desk: Jaagaa Desk tools offered');
       }
       /* FILES THE ADMIN ATTACHED - a pasted screenshot, a dropped PDF. Fetched
        * with the run's own key (the same person who attached them) into
