@@ -109,16 +109,28 @@ function agentPath() {
 /* Jaagaa Desk on this machine: running (its local health check answers) and
  * its token readable — the same user owns both. null otherwise, silently: a
  * machine without it is the normal case. */
-async function deskServer(project, askedBy) {
-  if (!/^[a-z0-9][a-z0-9._-]{0,60}$/i.test(project)) return null;
+// 0.4.0 is the first Jaagaa Desk that gates remote calls (off until its
+// owner turns them on, per project). An older one would treat a run like its
+// own Assistant — so it is never offered.
+export function deskUsable(version) {
+  const v = String(version || '0').split('.').map((n) => parseInt(n, 10) || 0);
+  return (v[0] || 0) * 1e6 + (v[1] || 0) * 1e3 + (v[2] || 0) >= 4000;
+}
+
+/** Is Jaagaa Desk running on this machine, and which version? */
+async function deskHealth() {
   try {
     const r = await fetch('http://127.0.0.1:8765/health', { signal: AbortSignal.timeout(800) });
     if (!r.ok) return null;
-    // 0.4.0 is the first Jaagaa Desk that gates remote calls (off until its
-    // owner turns them on, per project). An older one would treat this run
-    // like its own Assistant — so it is never offered.
-    const v = String((await r.json().catch(() => ({})))?.version || '0').split('.').map((n) => parseInt(n, 10) || 0);
-    if ((v[0] || 0) * 1e6 + (v[1] || 0) * 1e3 + (v[2] || 0) < 4000) return null;
+    return (await r.json().catch(() => ({}))) || {};
+  } catch { return null; }
+}
+
+async function deskServer(project, askedBy) {
+  if (!/^[a-z0-9][a-z0-9._-]{0,60}$/i.test(project)) return null;
+  try {
+    const h = await deskHealth();
+    if (!h || !deskUsable(h.version)) return null;
     const token = readFileSync(path.join(os.homedir(), '.jg-desk', 'token'), 'utf8').trim();
     if (token.length < 32) return null;
     return {
@@ -1655,6 +1667,10 @@ export function makeEditorCommands({ ws, getWs, version }) {
         out[bin] = { installed: !!p, path: p, version: p ? await version(bin) : null };
       }
       if (out.claude.installed) out.claude.signedIn = await claudeSignedIn();
+      // Jaagaa Desk: optional — lets the Assistant use this machine's apps,
+      // for the projects its owner allows there.
+      const h = await deskHealth();
+      out.desk = h ? { running: true, version: h.version ?? null, usable: deskUsable(h.version) } : { running: false };
       return out;
     },
 
