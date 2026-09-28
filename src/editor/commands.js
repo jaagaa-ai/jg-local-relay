@@ -2006,7 +2006,7 @@ export function makeEditorCommands({ ws, getWs, version }) {
       }
       if (desk) {
         prompt += `\n\n---\n\nThis machine runs Jaagaa Desk: the mcp__desk__* tools operate its apps as a person would `
-          + `(whatsapp_send sends a WhatsApp message from this machine's WhatsApp; screenshot, click, type and others drive any app). `
+          + `(whatsapp_send sends a WhatsApp message from this machine's WhatsApp — to a phone number, or to a saved contact or group by its name, so a name alone is enough; screenshot, click, type and others drive any app). `
           + `Use them only when the question needs this machine's apps. The machine's owner may be asked to approve each action; `
           + `if a tool is refused, say so plainly rather than trying another way.`;
         alog('desk: Jaagaa Desk tools offered');
